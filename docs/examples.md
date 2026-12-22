@@ -16,6 +16,7 @@ Save as `data/config.json`. Every key is optional: this example lists them all w
 
   "http": 80,
   "https": 443,
+  "http2": true,
   "dns": 0,
   "dns_zone": "",
   "dns_ns": "",
@@ -32,7 +33,7 @@ Save as `data/config.json`. Every key is optional: this example lists them all w
   "http_active_per_route": 256,
   "ws_active": 1024,
   "ws_active_per_route": 128,
-  "http_active_per_ip": 64,
+  "http_active_per_ip": 128,
   "ws_active_per_ip": 32,
 
   "headers": { "X-Content-Type-Options": "nosniff" },

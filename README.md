@@ -13,7 +13,7 @@
 
 <p align="center">Publish your Docker apps with a domain and automatic HTTPS.</p>
 
-Total.js Proxy is a self-hosted reverse proxy for Total.js apps and other HTTP services. Point a domain at your server and tell Proxy which container to reach. Proxy routes requests by hostname, forwards WebSockets, and issues and renews Let's Encrypt certificates, including wildcards. Everything is set with files that Proxy watches: one JSON file for each site, or none at all when the containers publish themselves.
+Total.js Proxy is a self-hosted reverse proxy for Total.js apps and other HTTP services. Point a domain at your server and tell Proxy which container to reach. Proxy routes requests by hostname, speaks HTTP/2 and HTTP/1.1, forwards WebSockets, and issues and renews Let's Encrypt certificates, including wildcards. Everything is set with files that Proxy watches: one JSON file for each site, or none at all when the containers publish themselves.
 
 ## Run it on a server
 
@@ -143,6 +143,14 @@ Proxy is a Node.js program without dependencies. With Node.js 22 or newer, from 
 node index.js data
 ```
 
+Or with [Bun](https://bun.sh) 1.5 or newer, with the same files and settings:
+
+```sh
+bun index.js data
+```
+
+[Node.js or Bun](docs/configuration.md#nodejs-or-bun) says when Bun is the faster one.
+
 `data` is the folder with `config.json` and `sites/`. Proxy makes it, and `logs` next to it, when they are not there.
 
 - **Ports 80 and 443.** A normal user cannot open them on Linux. Run Proxy as root, or let Node open them with `sudo setcap 'cap_net_bind_service=+ep' "$(command -v node)"`, or choose other ports in `data/config.json`: `{ "http": 8080, "https": 8443 }`.
@@ -173,6 +181,12 @@ node index.js data
 
 ```sh
 docker build -t totalplatform/proxy .
+```
+
+The same image with Bun in place of Node.js:
+
+```sh
+docker build -f Dockerfile.bun -t totalplatform/proxy:bun .
 ```
 
 ## Documentation

@@ -5,6 +5,7 @@ const Assert = require('node:assert/strict');
 const Fs = require('node:fs');
 const Path = require('node:path');
 const Crypto = require('node:crypto');
+const Tls = require('node:tls');
 const Child = require('node:child_process');
 const X509 = require('../lib/x509');
 const { tmpdir } = require('./helpers');
@@ -36,7 +37,7 @@ Test('a custom wildcard certificate wins over one of Let\'s Encrypt for its name
 	Assert.equal(certs.find('a.apps.test'), acme);
 });
 
-Test('ACME renewal publishes the complete pair before changing the active certificate', function(t) {
+Test('ACME renewal publishes the complete pair before changing the active certificate', async function(t) {
 	const { selfsigned } = require('./helpers');
 	const Certs = require('../lib/certs');
 	const root = tmpdir();
@@ -64,5 +65,16 @@ Test('ACME renewal publishes the complete pair before changing the active certif
 	Assert.equal(Fs.statSync(file).mode & 0o777, 0o600);
 	const restarted = new Certs(folder, custom);
 	restarted.load();
-	Assert.deepEqual(restarted.find(host).context.context.getCertificate(), new Crypto.X509Certificate(renewed.cert).raw);
+	// What a client gets from it, not the insides of the context: those differ between Node.js and Bun
+	const server = Tls.createServer({ SNICallback: (name, callback) => callback(null, restarted.find(host).context) }, socket => socket.end());
+	t.after(() => server.close());
+	await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+	const served = await new Promise((resolve, reject) => {
+		const socket = Tls.connect({ port: server.address().port, host: '127.0.0.1', servername: host, ca: renewed.cert }, () => {
+			resolve(socket.getPeerCertificate().raw);
+			socket.destroy();
+		});
+		socket.on('error', reject);
+	});
+	Assert.deepEqual(served, new Crypto.X509Certificate(renewed.cert).raw);
 });

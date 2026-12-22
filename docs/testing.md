@@ -12,7 +12,13 @@ For example, after editing how the files are watched, run its tests directly:
 node --test test/reload.test.js
 ```
 
-This covers `config.json`, the site files of `data/sites` and certificates that change while Proxy runs.
+With Bun instead of Node.js (it counts a test with parts inside as one, so its total is lower):
+
+```bash
+npm run test:bun
+```
+
+`test/reload.test.js` covers `config.json`, the site files of `data/sites` and certificates that change while Proxy runs.
 
 See the [Pebble README](../test/pebble/README.md) for the isolated ACME integration test and local debugging instructions.
 

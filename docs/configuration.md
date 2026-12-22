@@ -26,6 +26,7 @@ Relative paths start at the folder that holds `data`. The sites are separate fil
 | `acme` | Let's Encrypt | The ACME server. For tests: `https://acme-staging-v02.api.letsencrypt.org/directory` |
 | `acme_ca` | | Optional PEM CA file for a private ACME server, relative to the config. |
 | `http`, `https` | `80`, `443` | Ports |
+| `http2` | `true` | HTTP/2 on the HTTPS port, next to HTTP/1.1. Browsers then send all the requests of a page over one connection. `false` keeps HTTPS on HTTP/1.1 only. |
 | `dns` | `0` | Port of the DNS server for wildcards: `53` to turn it on |
 | `dns_zone` | | The zone delegated to Proxy, for example `acme.code.example.com` |
 | `dns_ns` | | The name of this server in the NS record, for example `ns.code.example.com` |
@@ -38,7 +39,7 @@ Relative paths start at the folder that holds `data`. The sites are separate fil
 | `upstream_idle_connections` | `128` | Maximum idle HTTP connections kept for reuse per backend host and port, capped by `upstream_connections`. |
 | `http_active`, `http_active_per_route` | `2048`, `256` | Concurrent HTTP requests globally and per route |
 | `ws_active`, `ws_active_per_route` | `1024`, `128` | Concurrent WebSocket upgrades and connections globally and per route |
-| `http_active_per_ip`, `ws_active_per_ip` | `64`, `32` | Concurrent HTTP requests and WebSocket connections of one address, on all the sites together. Past it, 429. One address (slow uploads, connections left open) never holds every slot of a site. Raise it when many people reach Proxy through one address, such as an office or another proxy in front. |
+| `http_active_per_ip`, `ws_active_per_ip` | `128`, `32` | Concurrent HTTP requests and WebSocket connections of one address, on all the sites together. Past it, 429. One address (slow uploads, connections left open) never holds every slot of a site. Raise it when many people reach Proxy through one address, such as an office or another proxy in front. |
 | `precheck` | `true` | Checks the DNS record of a wildcard before asking for it |
 | `headers` | | Headers for every site: `{ "Name": "value" }` or `"Name: value \| Name: value"`. Added only when the app does not send the same header; `Strict-Transport-Security` only over HTTPS |
 | `hsts` | `max-age=31536000` | The value of HSTS for the routes that turn it on |
@@ -57,6 +58,17 @@ ACME renewals store the private key and certificate chain in one owner-only file
 Running Proxy means accepting the terms of the ACME server in `acme`.
 
 See the [logging guide](logging.md) for the log files and the per-site option.
+
+## HTTP/2
+
+The HTTPS port speaks HTTP/2 with the clients that ask for it and HTTP/1.1 with the others. Nothing has to be set for a site.
+
+- One connection carries up to 64 requests at once; a browser holds the rest back itself. `http_active_per_ip` still limits what one address has open on all its connections together.
+- WebSockets come over HTTP/1.1 on the same port, as browsers do by themselves.
+- The apps are asked over HTTP/1.1, as before: they notice no difference.
+- A browser may reuse a connection for another site that the same certificate covers. Proxy answers `421` there, and the browser opens a connection of its own for that site.
+- Port 80 stays HTTP/1.1: browsers use HTTP/2 only over HTTPS.
+- A connection without a request for two minutes is closed.
 
 ## Sites
 
@@ -116,10 +128,26 @@ The main process keeps what exists once: the site files, Let's Encrypt, the DNS 
 
 What changes with more than one worker:
 
-- `http_active`, `http_active_per_route`, `http_active_per_ip`, `ws_active`, `ws_active_per_route`, `ws_active_per_ip`, `upstream_connections` and `upstream_idle_connections` stay limits of the whole Proxy: each worker takes an equal part. A route can therefore answer `503` a little before its limit when its requests are not spread evenly.
+- `http_active`, `http_active_per_route`, `ws_active`, `ws_active_per_route`, `upstream_connections` and `upstream_idle_connections` stay limits of the whole Proxy: each worker takes an equal part. A route can therefore answer `503` a little before its limit when its requests are not spread evenly.
+- `http_active_per_ip` and `ws_active_per_ip` are counted in each worker and not split: an HTTP/2 connection lands on one worker with all its requests.
 - The rate limit of the config (`ratelimit`) is counted in each worker. An address that opens several connections can reach up to `workers` times the rate.
 - A password of a protected site is checked once in each worker, then remembered there. Wrong passwords are counted in each worker too.
 - Each worker needs memory of its own, so count it for every worker. More workers than cores do not help.
+
+## Node.js or Bun
+
+Proxy runs on Node.js 22 or newer (`node index.js data`, the default image) and on Bun 1.5 or newer (`bun index.js data`, `Dockerfile.bun`). The data folder, the settings and the answers are the same, so you can change between them at any time. The first line of the output names the one that runs.
+
+Requests per second of one process, for a small answer over 64 connections or requests at once, with the logs on (Node.js 24.15, Bun 1.5.0, macOS):
+
+| | Node.js | Bun |
+| --- | --- | --- |
+| HTTP | 32,000 | 47,000 |
+| HTTPS, HTTP/1.1 clients | 23,000 | 32,000 |
+| HTTPS, HTTP/2 clients | 21,000 | 30,000 |
+
+- **Workers.** Node.js gives the connections to the workers in turn. Bun leaves that to the system: Linux spreads them, macOS gives them all to one worker, and Proxy says so when it starts. There, use Node.js or `"workers": 1`.
+- **Idle HTTP/2 connections** are closed after about two minutes with Node.js and about four with Bun.
 
 ## Wildcard certificates
 
